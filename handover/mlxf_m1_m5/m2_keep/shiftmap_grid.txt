@@ -1,0 +1,43 @@
+# Phase 0 (run mlxf_m1, M2 Ultra): the shift-map grid of SIMPLE polar_matching_bench
+# suite=shiftmap at the SIMPLE pin 3a595f42f, full team nthr=24, one block per map. Source
+# rows: <tsv under scratch/keep/simple_baseline>:<line>. Radii (i-1)*rho_max_px/(nrho-1).
+
+[map window]
+map = window
+pftsz = 182
+nrots = 364
+kfrom = 2
+kscreen = 31
+nrho = 4
+nalpha = 14
+norder = 16
+rho_max_px = 4.3548
+prior_w = 0.00000E+00
+nrefs = 10000
+nptcls = 2000
+ncand = 16
+nspace = 2500
+nstates = 4
+maps_per_s_t24 = 4.45614E+04,4.43891E+04
+fftw_plans = estimate
+source = shiftmap_t24_r1/polar_shiftmap_bench.tsv:2 shiftmap_t24_r2/polar_shiftmap_bench.tsv:2
+
+[map screen]
+map = screen
+pftsz = 182
+nrots = 364
+kfrom = 2
+kscreen = 31
+nrho = 11
+nalpha = 35
+norder = 32
+rho_max_px = 14.5161
+prior_w = 2.11151E-02
+nrefs = 10000
+nptcls = 2000
+ncand = 16
+nspace = 2500
+nstates = 4
+maps_per_s_t24 = 7.50436E+03,7.53694E+03
+fftw_plans = estimate
+source = shiftmap_t24_r1/polar_shiftmap_bench.tsv:5 shiftmap_t24_r2/polar_shiftmap_bench.tsv:5

@@ -1,0 +1,192 @@
+# Phase 0 (run mlxf_m1, M2 Ultra): the polar case of SIMPLE polar_matching_bench suite=block_prod at
+# the SIMPLE pin 3a595f42f, one block per dense case. Source rows: <tsv under
+# scratch/keep/simple_baseline>:<line>. B is the fastest block at the full team (nthr=24) per run.
+# Halves: particle i is in the even half iff mod(i,2) == 1 (simple_polar_matching_bench.f90:382-387).
+# memo_GB = (2*nrefs + nptcls) * 2*(pftsz+1)*nk*8 B / 1e9 (references: both halves, ft_ref and
+# ft_ref2; particles one copy); ref_GB = 2 * nrefs * 2*(pftsz+1)*nk*8 B / 1e9 (lines 1331-1342).
+# ref_bins_GB: the block kernel's bin-major copy ft_ref_bins (2nk, nrefs, pftsz+1, parity) complex64
+# (simple_polarft_calc.f90:145-147); ref_resident_GB = ref_GB + ref_bins_GB (derived, not measured).
+
+[case 1000_1]
+nspace = 1000
+nstates = 1
+nrefs = 1000
+nptcls = 2000
+nptcls_even = 1000
+nptcls_odd = 1000
+pftsz = 182
+nrots = 364
+kfrom = 2
+kto = 62
+nk = 61
+memo_GB = 0.714
+ref_GB = 0.357
+ref_bytes_per_pair = 178608
+B_r1 = 16
+B_all_runs = 16,16
+ref_bins_GB = 0.357
+ref_resident_GB = 0.714
+R = 32
+dtype_memo = complex64 (c_float_complex): ft_ref, ft_ref2 (pftsz+1, nk, nrefs, 2), ft_ref_bins (2nk, nrefs, pftsz+1, 2); real32 shell weights sigma2_wk (the block kernel reads sigma2_wk, real(sp)); real64 wsq; real32 temperatures; real64 keyed u
+pairs_per_s_t24 = 2.29652E+06,2.29977E+06
+source = block_prod_s1000_n1_t24_r1/polar_matching_bench.tsv:4 block_prod_s1000_n1_t24_r2/polar_matching_bench.tsv:4
+
+[case 1000_4]
+nspace = 1000
+nstates = 4
+nrefs = 4000
+nptcls = 2000
+nptcls_even = 1000
+nptcls_odd = 1000
+pftsz = 182
+nrots = 364
+kfrom = 2
+kto = 62
+nk = 61
+memo_GB = 1.786
+ref_GB = 1.429
+ref_bytes_per_pair = 178608
+B_r1 = 16
+B_all_runs = 16,16
+ref_bins_GB = 1.429
+ref_resident_GB = 2.858
+R = 32
+dtype_memo = complex64 (c_float_complex): ft_ref, ft_ref2 (pftsz+1, nk, nrefs, 2), ft_ref_bins (2nk, nrefs, pftsz+1, 2); real32 shell weights sigma2_wk (the block kernel reads sigma2_wk, real(sp)); real64 wsq; real32 temperatures; real64 keyed u
+pairs_per_s_t24 = 2.30596E+06,2.32143E+06
+source = block_prod_s1000_n4_t24_r1/polar_matching_bench.tsv:4 block_prod_s1000_n4_t24_r2/polar_matching_bench.tsv:4
+
+[case 2500_1]
+nspace = 2500
+nstates = 1
+nrefs = 2500
+nptcls = 2000
+nptcls_even = 1000
+nptcls_odd = 1000
+pftsz = 182
+nrots = 364
+kfrom = 2
+kto = 62
+nk = 61
+memo_GB = 1.250
+ref_GB = 0.893
+ref_bytes_per_pair = 178608
+B_r1 = 16
+B_all_runs = 16,16
+ref_bins_GB = 0.893
+ref_resident_GB = 1.786
+R = 32
+dtype_memo = complex64 (c_float_complex): ft_ref, ft_ref2 (pftsz+1, nk, nrefs, 2), ft_ref_bins (2nk, nrefs, pftsz+1, 2); real32 shell weights sigma2_wk (the block kernel reads sigma2_wk, real(sp)); real64 wsq; real32 temperatures; real64 keyed u
+pairs_per_s_t24 = 2.30910E+06,2.31609E+06
+source = block_prod_s2500_n1_t24_r1/polar_matching_bench.tsv:4 block_prod_s2500_n1_t24_r2/polar_matching_bench.tsv:4
+
+[case 2500_4]
+nspace = 2500
+nstates = 4
+nrefs = 10000
+nptcls = 2000
+nptcls_even = 1000
+nptcls_odd = 1000
+pftsz = 182
+nrots = 364
+kfrom = 2
+kto = 62
+nk = 61
+memo_GB = 3.929
+ref_GB = 3.572
+ref_bytes_per_pair = 178608
+B_r1 = 16
+B_all_runs = 16,16
+ref_bins_GB = 3.572
+ref_resident_GB = 7.144
+R = 32
+dtype_memo = complex64 (c_float_complex): ft_ref, ft_ref2 (pftsz+1, nk, nrefs, 2), ft_ref_bins (2nk, nrefs, pftsz+1, 2); real32 shell weights sigma2_wk (the block kernel reads sigma2_wk, real(sp)); real64 wsq; real32 temperatures; real64 keyed u
+pairs_per_s_t24 = 2.29939E+06,2.29453E+06
+source = block_prod_s2500_n4_t24_r1/polar_matching_bench.tsv:4 block_prod_s2500_n4_t24_r2/polar_matching_bench.tsv:4
+
+# The shared-representative cases: suite=neigh path a_reps (a block of particles against every
+# state's representatives), bgal stage-8 geometry; nptcls = nthr * BATCHTHRSZ (50). Halves as
+# above (simple_polar_matching_bench.f90:1823); the same references in both halves (:1788-1789).
+
+[case neigh_reps_c1_1]
+path = a_reps
+pgrp = c1
+nspace = 5000
+nstates = 1
+nsubs = 252
+nrefs = 252
+nptcls = 1200
+nptcls_even = 600
+nptcls_odd = 600
+pftsz = 140
+nrots = 280
+kfrom = 2
+kto = 81
+nk = 80
+B_even = 12
+B_odd = 12
+needed_pairs = 302400
+block_wall_s = 1.52025E-01,1.53378E-01,1.50622E-01,1.51301E-01
+source = neigh_t24_r1/polar_neigh_bench.tsv:2 neigh_t24_r2/polar_neigh_bench.tsv:2 neigh_t24_r1/polar_neigh_bench.tsv:3 neigh_t24_r2/polar_neigh_bench.tsv:3
+
+[case neigh_reps_c1_2]
+path = a_reps
+pgrp = c1
+nspace = 5000
+nstates = 2
+nsubs = 252
+nrefs = 504
+nptcls = 1200
+nptcls_even = 600
+nptcls_odd = 600
+pftsz = 140
+nrots = 280
+kfrom = 2
+kto = 81
+nk = 80
+B_even = 12
+B_odd = 12
+needed_pairs = 604800
+block_wall_s = 3.03925E-01,3.09913E-01,3.01958E-01,3.01601E-01
+source = neigh_t24_r1/polar_neigh_bench.tsv:26 neigh_t24_r2/polar_neigh_bench.tsv:26 neigh_t24_r1/polar_neigh_bench.tsv:27 neigh_t24_r2/polar_neigh_bench.tsv:27
+
+[case neigh_reps_d2_1]
+path = a_reps
+pgrp = d2
+nspace = 5000
+nstates = 1
+nsubs = 252
+nrefs = 252
+nptcls = 1200
+nptcls_even = 600
+nptcls_odd = 600
+pftsz = 140
+nrots = 280
+kfrom = 2
+kto = 81
+nk = 80
+B_even = 12
+B_odd = 12
+needed_pairs = 302400
+block_wall_s = 1.49805E-01,1.52367E-01,1.51503E-01,1.49266E-01
+source = neigh_t24_r1/polar_neigh_bench.tsv:14 neigh_t24_r2/polar_neigh_bench.tsv:14 neigh_t24_r1/polar_neigh_bench.tsv:15 neigh_t24_r2/polar_neigh_bench.tsv:15
+
+[case neigh_reps_d2_2]
+path = a_reps
+pgrp = d2
+nspace = 5000
+nstates = 2
+nsubs = 252
+nrefs = 504
+nptcls = 1200
+nptcls_even = 600
+nptcls_odd = 600
+pftsz = 140
+nrots = 280
+kfrom = 2
+kto = 81
+nk = 80
+B_even = 12
+B_odd = 12
+needed_pairs = 604800
+block_wall_s = 2.97758E-01,3.00249E-01,2.95102E-01,3.00919E-01
+source = neigh_t24_r1/polar_neigh_bench.tsv:38 neigh_t24_r2/polar_neigh_bench.tsv:38 neigh_t24_r1/polar_neigh_bench.tsv:39 neigh_t24_r2/polar_neigh_bench.tsv:39
