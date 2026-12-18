@@ -30,6 +30,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -58,11 +59,57 @@ DENY_BASH = [
     (r'\bsudo\b', 'no sudo'),
     (r'\b(pkill|killall)\b', 'kill your own jobs by PID only'),
     (r'\b(crontab|systemctl|shutdown|reboot)\b', 'no system changes'),
-    (r'(^|[\s;&|(])(ssh|scp)\s', 'the run stays on this machine'),
     (r'\brm\s+-[A-Za-z]*[rR][A-Za-z]*\s+(-[A-Za-z]+\s+)*(/|~|\$HOME|\$\{HOME\})/?(\s|$|;)',
      'refusing to remove / or the home directory'),
     (r'(^|[\s;&|(])(rm|mv)\s[^;&|]*\.git(/|\s|$)', 'the .git directory is not touched'),
 ]
+
+
+# ssh and scp reach only the hosts of SSH_HOSTS in spec/run.conf (none by default).
+SSH_CALL = re.compile(r'(?:^|[\s;&|(`])(ssh|scp)\s+([^;&|\n)`]*)')
+SSH_OPT_ARG = set('BbcDEeFIiJLlmOoPpQRSWwX')
+
+
+def ssh_hosts_of(kind, args):
+    """The hosts an ssh or scp call names (user@ removed); None for an ssh call without one."""
+    try:
+        toks = shlex.split(args)
+    except ValueError:      # the remote command's quote closes after a ; or && the match stops at
+        toks = args.split()
+    hosts, i = [], 0
+    while i < len(toks):
+        t = toks[i]
+        if t.startswith('-') and len(t) > 1:
+            for j, ch in enumerate(t[1:]):
+                if ch in SSH_OPT_ARG:
+                    if j == len(t) - 2:
+                        i += 1      # the option's argument is the next token
+                    break
+            i += 1
+            continue
+        if kind == 'ssh':
+            hosts.append(t)
+            break
+        if ':' in t and not t.startswith(('/', '.', '~')):
+            hosts.append(t.split(':', 1)[0])
+        i += 1
+    if kind == 'ssh' and not hosts:
+        return None
+    return [h.rsplit('@', 1)[-1] for h in hosts]
+
+
+def ssh_violation(cmd):
+    allowed = set(conf('SSH_HOSTS').split())
+    for m in SSH_CALL.finditer(cmd):
+        hosts = ssh_hosts_of(m.group(1), m.group(2))
+        if hosts is None:
+            return 'an ssh call without a host'
+        for h in hosts:
+            if h not in allowed:
+                if not allowed:
+                    return 'the run stays on this machine'
+                return 'ssh/scp only to %s' % ' '.join(sorted(allowed))
+    return None
 
 
 def env(name, default=''):
@@ -139,6 +186,20 @@ def plan_text():
             with open(path, encoding='utf-8') as fh:
                 return fh.read()
     return ''
+
+
+def frozen_table():
+    """spec/file_table.md: the maintainer's copy of the file table. A run that has one reads its allow
+    list there and not in the plan, which a session may edit (it writes Progress there)."""
+    return os.path.join(run_root(), 'spec', 'file_table.md')
+
+
+def table_text():
+    path = frozen_table()
+    if os.path.isfile(path):
+        with open(path, encoding='utf-8') as fh:
+            return fh.read()
+    return plan_text()
 
 
 # ----------------------------------------------------------------------------- file table rules
@@ -225,7 +286,7 @@ def path_tokens(cell):
 
 def rules_for(phase, text=None):
     """Return (exact paths, glob patterns, directory prefixes) that phase may edit."""
-    text = plan_text() if text is None else text
+    text = table_text() if text is None else text
     exact = set(plan_paths())
     globs, prefixes = set(), set()
     heading = conf('ALLOW_TABLE')
@@ -362,6 +423,11 @@ def hook():
                  % (p, repo_root()))
         if phase < 0:
             deny('ARUN_PHASE is not set; refusing repository edits')
+        if not allowed_in_repo(p, phase) and os.path.isfile(frozen_table()):
+            deny('phase %d may not edit %s: the file table ("%s") does not assign it to phase %d. '
+                 'The table of this run is the maintainer\'s (spec/file_table.md); a row added to the plan '
+                 'changes nothing. If the phase cannot meet its exit without the file, stop for a '
+                 'ruling and name the file and the reason.' % (phase, p, conf('ALLOW_TABLE', '?'), phase))
         if not allowed_in_repo(p, phase):
             deny('phase %d may not edit %s: the plan\'s file table ("%s") does not assign it '
                  'to phase %d. If the phase needs it, first add a row for it with this phase to '
@@ -372,6 +438,9 @@ def hook():
         bad = git_violation(cmd)
         if bad:
             deny('command refused (%s): %s. %s' % (bad, cmd[:200], GIT_HINT))
+        bad = ssh_violation(cmd)
+        if bad:
+            deny('command refused (%s): %s' % (bad, cmd[:200]))
         for pattern, why in DENY_BASH:
             if re.search(pattern, cmd):
                 deny('command refused (%s): %s' % (why, cmd[:200]))

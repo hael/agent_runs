@@ -3,27 +3,45 @@
 # See README.md next to this file. Usage: arun help
 set -euo pipefail
 
-AR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# this file's directory, also when arun is called through a symlink (such as ~/.local/bin/arun)
+_src="${BASH_SOURCE[0]}"
+while [ -L "$_src" ]; do
+    _dir="$(cd "$(dirname "$_src")" && pwd)"; _src="$(readlink "$_src")"
+    case "$_src" in /*) ;; *) _src="$_dir/$_src" ;; esac
+done
+AR="$(cd "$(dirname "$_src")" && pwd)"
 ENGINE="$AR/engine"
 RUNS="$AR/runs"
 TEMPLATES="$AR/templates"
+HOSTNOTES="$AR/hosts"
 VAR="$AR/var"
 SSH_OPTS=(-o ConnectTimeout=20)
 SPEC_FILES=(run.conf prompt.md phases.md rulings.md)
 
 # this machine's defaults (arun.conf, not tracked); a run's run.conf overrides them
-HOST=; LOCAL_REPO=; TEMPLATE=generic
+HOST=; LOCAL_REPO=; TEMPLATE=generic; HOSTS=; BUSY_LOAD=2; RSYNC=
 # shellcheck source=/dev/null
 [ -f "$AR/arun.conf" ] && . "$AR/arun.conf"
 DEFAULT_HOST="$HOST"; DEFAULT_LOCAL_REPO="$LOCAL_REPO"
+# macOS ships openrsync as rsync; Homebrew's rsync is preferred when it is installed
+if [ -z "$RSYNC" ]; then
+    RSYNC=rsync
+    for _c in /opt/homebrew/bin/rsync /usr/local/bin/rsync; do [ -x "$_c" ] && { RSYNC="$_c"; break; }; done
+fi
 
 usage() {
     cat <<'EOF'
 arun: autonomous Claude Code runs on a remote machine, driven from this machine
 
-  arun new <run> [template]  create runs/<run>/ from templates/<template>/ (then edit its four files)
-  arun launch <run>          copy the checkout and the run to the remote machine, check it, start
-  arun resume <run> [phase]  after a stop or a new ruling: update the remote run, start again
+  arun new <run> [template] [host]
+                             create runs/<run>/ from templates/<template>/ (then edit its four files);
+                             host: the machine it runs on (default HOST of arun.conf; - keeps a default)
+  arun hosts                 every machine: load, free disk, Claude Code version, runs whose driver runs
+  arun launch <run> [--force]
+                             copy the checkout and the run to the remote machine, check it, start;
+                             refuses a machine that runs another run or is loaded, unless --force
+  arun resume <run> [phase] [--force]
+                             after a stop or a new ruling: update the remote run, start again
   arun rulings <run>         send runs/<run>/rulings.md now, also while the run runs (read at each phase start)
   arun stop <run>            stop the driver, its Claude session and their jobs
   arun status [<run>]        live state over ssh (without <run>: every run, from the mirror)
@@ -73,15 +91,15 @@ remote() {
 copy_to() {
     # copy_to <local dir>/ <remote dir, relative to its home>/ [rsync options...]
     local src="$1" dst="$2"; shift 2
-    if is_local; then rsync -a "$@" "$src" "$HOME/$dst"
-    else rsync -a -e "ssh ${SSH_OPTS[*]}" "$@" "$src" "$HOST:$dst"; fi
+    if is_local; then "$RSYNC" -a "$@" "$src" "$HOME/$dst"
+    else "$RSYNC" -a -e "ssh ${SSH_OPTS[*]}" "$@" "$src" "$HOST:$dst"; fi
 }
 
 copy_from() {
     # copy_from <remote path, relative to its home> <local path> [rsync options...]
     local src="$1" dst="$2"; shift 2
-    if is_local; then rsync -a "$@" "$HOME/$src" "$dst"
-    else rsync -a -e "ssh ${SSH_OPTS[*]}" "$@" "$HOST:$src" "$dst"; fi
+    if is_local; then "$RSYNC" -a "$@" "$HOME/$src" "$dst"
+    else "$RSYNC" -a -e "ssh ${SSH_OPTS[*]}" "$@" "$HOST:$src" "$dst"; fi
 }
 
 push() {
@@ -94,6 +112,14 @@ push() {
         cp "$RDIR/$f" "$tmp/$f"
     done
     printf '\n# added by arun\nRUN=%s\n' "$RUN" >> "$tmp/run.conf"
+    # optional: the maintainer's copy of the plan's file table, which the fence then reads instead of the plan
+    [ -f "$RDIR/file_table.md" ] && cp "$RDIR/file_table.md" "$tmp/file_table.md"
+    # the machine's notes (hosts/<host>.md: toolchain, build recipe, data), for every session
+    if [ -f "$HOSTNOTES/$HOST.md" ]; then
+        printf '\n## This machine (%s)\n\n' "$HOST" >> "$tmp/prompt.md"
+        cat "$HOSTNOTES/$HOST.md" >> "$tmp/prompt.md"
+        echo "    machine notes hosts/$HOST.md added to the prompt"
+    fi
     copy_to "$tmp/" "$REMOTE_ROOT/spec/"
     rm -rf "$tmp"
 }
@@ -128,21 +154,55 @@ session_view() {
 }
 
 cmd_new() {
-    local run="${1:?usage: arun new <run> [template]}" tpl="$TEMPLATES/${2:-$TEMPLATE}"
+    local run="${1:?usage: arun new <run> [template] [host]}" t="${2:--}" host="${3:--}"
+    [ "$t" = - ] && t="$TEMPLATE"
+    local tpl="$TEMPLATES/$t"
     [ -d "$tpl" ] || die "no template $tpl (available: $(ls "$TEMPLATES" | tr '\n' ' '))"
     [ -e "$RUNS/$run" ] && die "runs/$run exists already"
     mkdir -p "$RUNS/$run"
     for f in "${SPEC_FILES[@]}"; do
         sed -e "s#@RUN@#$run#g" "$tpl/$f" > "$RUNS/$run/$f"
     done
-    echo "created $RUNS/$run from $tpl: fill in run.conf, prompt.md and phases.md, then: arun launch $run"
+    if [ "$host" != - ]; then
+        # the template's (commented) HOST line becomes this run's machine
+        awk -v h="$host" 'done != 1 && /^#?HOST=/ {print "HOST=" h; done = 1; next} {print}
+            END {if (done != 1) print "HOST=" h}' "$RUNS/$run/run.conf" > "$RUNS/$run/run.conf.tmp" &&
+            mv "$RUNS/$run/run.conf.tmp" "$RUNS/$run/run.conf"
+    fi
+    echo "created $RUNS/$run from $tpl for host ${host/#-/${DEFAULT_HOST:-<none set>}}: fill in run.conf, prompt.md and phases.md, then: arun launch $run"
+}
+
+# probe_host: key=value lines about the machine $HOST (load, cpus, free disk, Claude Code,
+# runs whose driver runs); fails when the machine does not answer
+probe_host() { on_host "bash -s" < "$ENGINE/host_probe.sh"; }
+probe_value() { sed -n "s/^$1=//p" <<< "$2"; }
+
+check_host_free() {
+    # check_host_free <force>: refuse a machine that runs another run's driver or is loaded
+    local info others load v="BUSY_LOAD_${HOST//[^A-Za-z0-9_]/_}"
+    local busy="${!v:-$BUSY_LOAD}"      # BUSY_LOAD_<host> of arun.conf, else BUSY_LOAD
+    info="$(probe_host)" || die "$HOST does not answer"
+    others="$(probe_value drivers "$info" | tr ' ' '\n' | grep -vx "$RUN" | tr '\n' ' ' | sed 's/ *$//')" || true
+    load="$(probe_value load "$info")"
+    echo ">>> $HOST: load $load on $(probe_value cpus "$info") cpus, $(probe_value free_gb "$info") GB free, Claude Code $(probe_value claude "$info")"
+    local why=""
+    [ -n "$others" ] && why="the driver of $others runs there"
+    if [ -n "$load" ] && awk -v l="$load" -v m="$busy" 'BEGIN {exit !(l > m)}'; then
+        why="${why:+$why; }its load $load is above $busy (BUSY_LOAD in arun.conf)"
+    fi
+    [ -n "$why" ] || return 0
+    if [ "$1" = 1 ]; then echo ">>> $HOST is busy ($why); going on (--force)"; return 0; fi
+    die "$HOST is busy: $why. Pick another host (HOST= in runs/$RUN/run.conf; arun hosts shows them) or add --force"
 }
 
 cmd_launch() {
-    load "$1"
+    local force=0 a args=()
+    for a in "$@"; do if [ "$a" = --force ]; then force=1; else args+=("$a"); fi; done
+    load "${args[0]:-}"
     echo ">>> host $HOST"
     on_host true
     if remote running; then die "the run is already running on $HOST"; fi
+    check_host_free "$force"
     if on_host "test -e '$REMOTE_ROOT/state/base_head'"; then
         die "$HOST:~/$REMOTE_ROOT was launched before; continue it with: arun resume $RUN"
     fi
@@ -162,11 +222,14 @@ cmd_launch() {
 }
 
 cmd_resume() {
-    load "$1"
+    local force=0 a args=()
+    for a in "$@"; do if [ "$a" = --force ]; then force=1; else args+=("$a"); fi; done
+    load "${args[0]:-}"
     if remote running; then echo "the run is running on $HOST (arun status $RUN shows what); nothing to resume"; return; fi
+    check_host_free "$force"
     echo ">>> engine and spec (with rulings.md)"
     push
-    local phase="${2:-}"
+    local phase="${args[1]:-}"
     [ -n "$phase" ] || phase="$(remote next)"
     [ -n "$phase" ] || { echo "every phase is done; nothing to resume"; return; }
     echo ">>> resuming phase $phase"
@@ -287,13 +350,40 @@ cmd_sync() {
     fi
 }
 
+all_hosts() {
+    # HOSTS and HOST of arun.conf, then every run's host
+    local r
+    { for r in $HOSTS $DEFAULT_HOST; do echo "$r"; done
+      for r in "$RUNS"/*/run.conf; do
+          if [ -e "$r" ]; then (load "$(basename "$(dirname "$r")")"; echo "$HOST") 2>/dev/null || true; fi
+      done
+    } | awk 'NF && !seen[$0]++'
+}
+
+cmd_hosts() {
+    local h info notes
+    printf '%-10s %-12s %8s  %-10s %-4s %-6s %s\n' HOST LOAD/CPUS FREE_GB CLAUDE ENV NOTES RUNNING
+    for h in $(all_hosts); do
+        notes=no; [ -f "$HOSTNOTES/$h.md" ] && notes=yes
+        if info="$(HOST="$h"; SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10); probe_host 2>/dev/null)"; then
+            printf '%-10s %-12s %8s  %-10s %-4s %-6s %s\n' "$h" \
+                "$(probe_value load "$info")/$(probe_value cpus "$info")" "$(probe_value free_gb "$info")" \
+                "$(probe_value claude "$info")" "$(probe_value arun_env "$info")" "$notes" \
+                "$(probe_value drivers "$info" | sed 's/^$/-/')"
+        else
+            printf '%-10s %s\n' "$h" "does not answer (asleep? ping it, or check ~/.ssh/config)"
+        fi
+    done
+    echo "ENV: ~/.config/arun/env exists there; NOTES: hosts/<host>.md goes into every prompt; busy above load $BUSY_LOAD"
+}
+
 cmd_list() {
     local r name
     for r in "$RUNS"/*/run.conf; do
         [ -e "$r" ] || { echo "no runs yet (arun new <run>)"; return; }
         name="$(basename "$(dirname "$r")")"
         local live="$RUNS/$name/live"
-        echo "== $name"
+        echo "== $name on $( (load "$name"; echo "$HOST") 2>/dev/null || echo '?')"
         if [ -f "$live/status.txt" ]; then
             echo "   mirrored $(cut -d' ' -f1-2 "$live/last_ok.txt" 2>/dev/null || echo never)$( [ -f "$live/sync_error.txt" ] && echo ', last sync FAILED')"
             grep -E '^(driver|left over):' "$live/status.txt" | sed 's/^/   /'
@@ -313,9 +403,9 @@ cmd_mirror() {
     case "${1:-status}" in
     install)
         echo ">>> checking that ssh works without a prompt (as the LaunchAgent will use it)"
-        local hosts h; hosts="$(for r in "$RUNS"/*/run.conf; do [ -e "$r" ] && (load "$(basename "$(dirname "$r")")"; echo "$HOST"); done 2>/dev/null | sort -u)"
-        [ -n "${hosts:-$DEFAULT_HOST}" ] || die "no HOST yet: set it in arun.conf (see arun.conf.example)"
-        for h in ${hosts:-$DEFAULT_HOST}; do
+        local hosts h; hosts="$(all_hosts)"
+        [ -n "$hosts" ] || die "no HOST yet: set it in arun.conf (see arun.conf.example)"
+        for h in $hosts; do
             [ "$h" = local ] && continue        # a run on this machine needs no ssh
             ssh -o BatchMode=yes -o ConnectTimeout=20 "$h" true 2>/dev/null || {
                 echo "ssh $h needs a password or a passphrase. Load your key into the agent once, e.g."
@@ -363,7 +453,7 @@ EOF
 cmd="${1:-help}"
 shift || true
 case "$cmd" in
-    new|launch|resume|rulings|stop|status|watch|fetch|sync|list|mirror) "cmd_$cmd" "$@" ;;
+    new|hosts|launch|resume|rulings|stop|status|watch|fetch|sync|list|mirror) "cmd_$cmd" "$@" ;;
     help|-h|--help) usage ;;
     *) usage; exit 64 ;;
 esac

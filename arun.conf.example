@@ -1,7 +1,11 @@
 # This machine's defaults for arun. Copy to arun.conf (not tracked) beside arun and edit.
 # A run's run.conf overrides each of them.
 
-HOST=workbox               # ssh host of the remote machine, as named in ~/.ssh/config
+HOST=workbox               # ssh host of the remote machine, as named in ~/.ssh/config (local: this Mac)
 LOCAL_REPO=~/src/myproject # the checkout arun copies when run.conf names none
 TEMPLATE=generic           # arun new <run> starts from templates/<TEMPLATE>/ (simple, generic, ...)
+#HOSTS="workbox workbox2 local"  # the machines arun hosts shows, besides the ones runs name
+#BUSY_LOAD=2               # launch and resume refuse a machine above this load or running another run
+#BUSY_LOAD_local=8         # BUSY_LOAD_<host>: the same for one machine
+#RSYNC=/opt/homebrew/bin/rsync   # default: Homebrew's rsync when installed, else rsync on PATH
 #SYNC_INTERVAL=600         # seconds between mirror refreshes (arun mirror install)

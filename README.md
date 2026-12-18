@@ -18,13 +18,15 @@ a smoke test. This file describes daily use.
 ```
 ~/agent_runs/             a clone of this repository
   arun                    the one command (run it from the Mac)
-  arun.conf               this Mac's defaults: HOST, LOCAL_REPO, TEMPLATE (not tracked; see arun.conf.example)
+  arun.conf               this Mac's defaults: HOST, HOSTS, LOCAL_REPO, TEMPLATE, BUSY_LOAD (not tracked; see arun.conf.example)
+  hosts/<host>.md         notes on one machine (toolchain, build recipe, data), added to every run's prompt there (not tracked)
   engine/                 the remote side; arun copies it into every run, never edit it there
     driver.sh               runs the phases, resumes sessions, writes the review diffs
     fence.py                PreToolUse hook (file table, read-only git), snapshots, diffs
     cleanup.py              disk policy: low-disk hook, sweep of scratch/ after each DONE phase
     preflight.sh            machine record, Claude install/login check, fence probes
     remote.sh               status/start/stop/... on the remote machine (fed over ssh)
+    host_probe.sh           load, free disk, Claude version, running drivers (arun hosts, the busy check)
     session_view.py         readable view of a session's stream-json log
     prompt_base.md          the rules every session gets
     settings.template.json  Claude Code settings: permissions and the fence hook
@@ -57,9 +59,14 @@ The remote machine holds only copies, the run's own state and its own Claude cre
 ## Commands
 
 ```
-~/agent_runs/arun new <run> [template]  create runs/<run>/ from templates/<template>/ (default: TEMPLATE of arun.conf)
-~/agent_runs/arun launch <run>          copy the checkout and the spec, preflight, start the driver
-~/agent_runs/arun resume <run> [phase]  after a stop or a new ruling: push spec/engine, restart
+~/agent_runs/arun new <run> [template] [host]
+                                        create runs/<run>/ from templates/<template>/ (default: TEMPLATE of
+                                        arun.conf), for host (default: HOST of arun.conf; - keeps a default)
+~/agent_runs/arun hosts                 every machine: load, free disk, Claude version, running runs
+~/agent_runs/arun launch <run> [--force]
+                                        copy the checkout and the spec, preflight, start the driver
+~/agent_runs/arun resume <run> [phase] [--force]
+                                        after a stop or a new ruling: push spec/engine, restart
 ~/agent_runs/arun rulings <run>         send rulings.md now, also while the run runs (read at each phase start)
 ~/agent_runs/arun stop <run>            stop the driver, its Claude session and every job of the run
 ~/agent_runs/arun status [<run>]        live state over ssh; without <run>: all runs from the mirror
@@ -67,8 +74,31 @@ The remote machine holds only copies, the run's own state and its own Claude cre
 ~/agent_runs/arun fetch <run>           copy review/ and the reports to runs/<run>/result/
 ~/agent_runs/arun sync [<run>...]       refresh runs/<run>/live/ now
 ~/agent_runs/arun mirror install        refresh the mirror every 10 minutes (LaunchAgent); uninstall, status
-~/agent_runs/arun list                  every run with its last mirrored state
+~/agent_runs/arun list                  every run with its host and last mirrored state
 ```
+
+## Several machines
+
+Each run names its machine: `HOST` in its `run.conf`, set by `arun new <run> - <host>`, else
+`HOST` of `arun.conf`. `HOST=local` runs on the Mac itself. `HOSTS` in `arun.conf` lists the
+machines `arun hosts` shows besides the ones runs name. Pick a machine with `arun hosts`:
+
+```
+HOST       LOAD/CPUS     FREE_GB  CLAUDE     ENV  NOTES  RUNNING
+dell       0.11/24           587  2.1.285    no   yes    -
+dell2      0.00/16           724  2.1.316    no   yes    table_gemm
+```
+
+`arun launch` and `arun resume` refuse a machine where another run's driver runs (any engine
+version, any run root) or whose load is above `BUSY_LOAD` (2; `BUSY_LOAD_<host>` overrides it
+for one machine), so that two runs never share a machine's timings by accident. `--force`
+starts it anyway.
+
+`hosts/<host>.md` holds what every session on that machine needs to know and that no plan
+should repeat: cores and memory, the compiler and how to configure a build tree, the login
+environment a run must override, where large files go, and the read-only data. arun adds it
+to the run's prompt as "This machine (<host>)" at every launch and resume. The notes are not
+tracked; they describe your machines.
 
 ## Starting a run
 
@@ -93,6 +123,11 @@ The remote machine holds only copies, the run's own state and its own Claude cre
    ARUN_ROOT=$d python3 ~/agent_runs/engine/fence.py list 0; rm -rf "$d"
    ```
 
+   A session may edit the plan (it writes Progress there), so it can also add a row to the
+   table. To keep the table yours, copy it with its heading into `runs/<run>/file_table.md`:
+   arun pushes that file with the spec, the fence then reads the allow list there and not in
+   the plan, and a file outside it is a stop. Change it there and `arun rulings <run>` or
+   `arun resume <run>`.
 4. `~/agent_runs/arun launch <run>`. It copies the tracked files of `LOCAL_REPO` as they
    are in the working tree (uncommitted edits included, untracked files and the
    `COPY_EXCLUDES` patterns left out), runs the preflight and starts the driver. The first
@@ -146,8 +181,9 @@ the engine, not left to the session's memory:
 Edits: only the repository files the plan's file table assigns to the current phase (a new
 file is allowed once the session has added its row), plus `scratch/`, `state/`, `logs/`,
 `review/` and `/tmp`. `engine/`, `spec/`, `.git` and anything else on the machine are
-refused by the hook. Shell: git is read-only (status, diff, log, show, ...); sudo, ssh/scp,
-pkill/killall, crontab/systemctl, `rm -rf` of `/`, `~` or `.git` are refused. What may be
+refused by the hook. Shell: git is read-only (status, diff, log, show, ...); sudo,
+pkill/killall, crontab/systemctl, `rm -rf` of `/`, `~` or `.git` are refused; ssh/scp reach
+only the hosts `SSH_HOSTS` of the run's `run.conf` names (none by default). What may be
 built and run on the machine is said in the run's `prompt.md` (the templates carry a line
 for it). The review diffs include everything that differs from the base HEAD, so nothing
 can hide from review.

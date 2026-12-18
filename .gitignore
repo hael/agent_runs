@@ -1,6 +1,7 @@
-# Per-machine state. Only the framework is tracked.
+# Per-machine state (this Mac's defaults, its runs, the notes on its machines). Only the framework is tracked.
 /arun.conf
 /runs/
 /var/
 __pycache__/
 .DS_Store
+/hosts/

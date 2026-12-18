@@ -59,6 +59,8 @@ say "claude: $CLAUDE ($("$CLAUDE" --version 2>/dev/null | head -n 1))"
 # the credential the run will use, in Claude Code's order of precedence (the last match wins)
 auth="subscription login (~/.claude/.credentials.json)"
 [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ] && auth="subscription token (CLAUDE_CODE_OAUTH_TOKEN)"
+python3 -c 'import json, os, sys; sys.exit(0 if json.load(open(os.path.expanduser("~/.claude/settings.json"))).get("apiKeyHelper") else 1)' 2>/dev/null &&
+    auth="API key from apiKeyHelper (~/.claude/settings.json)"
 [ -n "${ANTHROPIC_API_KEY:-}" ]       && auth="Anthropic API key (ANTHROPIC_API_KEY)"
 [ -n "${CLAUDE_CODE_USE_FOUNDRY:-}" ] && auth="Microsoft Foundry"
 [ -n "${CLAUDE_CODE_USE_VERTEX:-}" ]  && auth="Google Vertex AI"
