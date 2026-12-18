@@ -81,7 +81,7 @@ json.dump(settings, open(out, 'w'), indent=2)
 PY
 }
 
-REPORT="${PLAN_DONE:-${PLAN:-doc/$RUN}}"; REPORT="${REPORT%.md}_report.md"   # the review report, in the repo
+REPORT="${PLAN_DONE:-${PLAN:-AI_notes/notes/completed/$RUN}}"; REPORT="${REPORT%.md}_report.md"   # the review report, in the repo
 LAST_PHASE="${PHASES##* }"
 
 fill() {

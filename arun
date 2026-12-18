@@ -210,7 +210,7 @@ cmd_fetch() {
     copy_to_local() { copy_from "$REMOTE_ROOT/$1" "$2" 2>/dev/null || true; }
     copy_to_local review "$out/"
     for f in RUN_STATUS.md state/base_head; do copy_to_local "$f" "$out/"; done
-    local report="${PLAN_DONE:-${PLAN:-doc/$RUN}}"; report="${report%.md}_report.md"
+    local report="${PLAN_DONE:-${PLAN:-AI_notes/notes/completed/$RUN}}"; report="${report%.md}_report.md"
     copy_to_local "repo/$report" "$out/"           # the review report the last phase writes
     echo "result in $out"
     ls -l "$out/review" 2>/dev/null | tail -n +2

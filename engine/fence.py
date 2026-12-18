@@ -112,7 +112,7 @@ def all_phases():
 
 def report_path():
     """The review report of the last phase: <completed plan>_report.md (see driver.sh)."""
-    base = conf('PLAN_DONE') or conf('PLAN') or ('doc/' + conf('RUN', 'run'))
+    base = conf('PLAN_DONE') or conf('PLAN') or ('AI_notes/notes/completed/' + conf('RUN', 'run'))
     return (base[:-3] if base.endswith('.md') else base) + '_report.md'
 
 
